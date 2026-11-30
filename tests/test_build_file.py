@@ -424,3 +424,70 @@ def test_r_bake_timeout_fails_the_stack(timeout_stack, monkeypatch):
     monkeypatch.setenv("PORTMGR_MULTI_PLATFORM", "linux/arm64")
     monkeypatch.setattr(push_cmd, "runBuildx", TimeoutRecorder(expire=("slow",)))
     assert push_cmd.func({"relative": "s"}) != 0
+
+
+# --- `service:` additional contexts: the named service must be in the build file ---
+
+SERVICE_CONTEXT_STACK = textwrap.dedent("""
+    services:
+      main:
+        build:
+          context: ./image
+          additional_contexts:
+            base: service:upstream
+            ext: https://example.invalid/ext.git#1.0
+        image: registry.example/main
+      upstream:
+        build:
+          context: ./upstream
+          additional_contexts: ["tools=service:tools"]
+        profiles: [build]
+      tools:
+        build: ./tools
+        profiles: [build]
+      unrelated:
+        build: ./unrelated
+        profiles: [build]
+""").lstrip()
+
+
+@pytest.fixture
+def context_stack(stack):
+    (stack / "docker-compose.yml").write_text(SERVICE_CONTEXT_STACK)
+    for sub in ("image", "upstream", "tools", "unrelated"):
+        (stack / sub).mkdir()
+        (stack / sub / "Dockerfile").write_text("FROM scratch\n")
+    return stack
+
+
+def test_service_context_dependency_goes_into_the_build_file(context_stack):
+    """A profiled build-only base named as a `service:` context is written to the
+    build file (transitively, without its profile); `r` doesn't build it on its own."""
+    with wrapper.buildFile() as (services, _):
+        assert set(services) == {"main"}
+        written = yaml.safe_load((context_stack / wrapper.BUILD_FILE).read_text())
+    assert list(written["services"]) == ["main", "upstream", "tools"]
+    assert "profiles" not in written["services"]["upstream"]
+
+
+def test_service_context_dependency_already_selected_is_not_duplicated(context_stack, monkeypatch):
+    monkeypatch.setenv("COMPOSE_PROFILES", "build")
+    with wrapper.buildFile() as (services, _):
+        written = yaml.safe_load((context_stack / wrapper.BUILD_FILE).read_text())
+    assert list(written["services"]) == list(services) == ["main", "upstream", "tools", "unrelated"]
+
+
+def test_r_builds_only_the_service_not_its_context_dependency(context_stack, monkeypatch):
+    rec = Recorder(context_stack)
+    monkeypatch.setattr(push_cmd, "runCompose", rec)
+    assert push_cmd.func({"relative": "mystack"}) == 0
+    assert [c[-1] for c in rec.calls] == ["main", "main"]
+
+
+@pytest.mark.skipif(COMPOSE is None, reason="no docker compose binary")
+def test_compose_accepts_a_build_file_with_a_service_context(context_stack):
+    env = {k: v for k, v in os.environ.items() if k != "COMPOSE_PROFILES"}
+    with wrapper.buildFile() as (_, files):
+        result = subprocess.run([*COMPOSE, *files, "config", "-q"],
+                                capture_output=True, text=True, env=env)
+    assert result.returncode == 0, result.stderr

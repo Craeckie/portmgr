@@ -100,21 +100,61 @@ def _readCompose(directory='.'):
     return data
 
 
+def _buildEntry(service):
+    """The build keys of one compose service, or None if it has no `build:`."""
+    if not isinstance(service, dict):
+        return None
+    build = service.get('build')
+    if build is None or isinstance(build, _Reset):
+        return None
+    return {key: service[key] for key in (*BUILD_KEYS, TIMEOUT_KEY)
+            if key in service and not isinstance(service[key], _Reset)}
+
+
 def _buildServices(data):
     active = _activeProfiles()
     services = {}
     for name, service in (data.get('services') or {}).items():
-        if not isinstance(service, dict):
-            continue
-        build = service.get('build')
-        if build is None or isinstance(build, _Reset):
+        entry = _buildEntry(service)
+        if entry is None:
             continue
         profiles = service.get('profiles') or []
         if profiles and '*' not in active and not active.intersection(profiles):
             continue
-        services[name] = {key: service[key] for key in (*BUILD_KEYS, TIMEOUT_KEY)
-                          if key in service and not isinstance(service[key], _Reset)}
+        services[name] = entry
     return services
+
+
+def _serviceContexts(entry):
+    """Names of the services an entry's `build.additional_contexts` uses as `service:<name>`."""
+    build = entry.get('build')
+    contexts = build.get('additional_contexts') if isinstance(build, dict) else None
+    if isinstance(contexts, dict):
+        values = contexts.values()
+    elif isinstance(contexts, list):
+        values = [item.partition('=')[2] for item in contexts if isinstance(item, str)]
+    else:
+        values = []
+    return [v[len('service:'):] for v in values
+            if isinstance(v, str) and v.startswith('service:')]
+
+
+def _contextDependencies(services, data):
+    """Build entries of the services that `services` name as `service:` contexts,
+    transitively, whatever their profiles: compose needs them in the same file."""
+    defined = data.get('services') or {}
+    deps = {}
+    pending = [n for entry in services.values() for n in _serviceContexts(entry)]
+    while pending:
+        name = pending.pop(0)
+        if name in services or name in deps:
+            continue
+        entry = _buildEntry(defined.get(name))
+        if entry is None:
+            continue  # unknown or image-only: let compose report it
+        deps[name] = entry
+        pending.extend(_serviceContexts(entry))
+    return deps
 
 
 def getBuildServices(directory='.'):
@@ -170,8 +210,10 @@ def buildFile(directory='.'):
         yield getServices(includeOnlyBuildable=True), []
         return
     services = _buildServices(data)
-    path = writeBuildFile(services, data.get('name'), directory,
-                          _buildSecrets(services, data))
+    # `service:` context bases go into the file but aren't built or pushed on their own
+    written = {**services, **_contextDependencies(services, data)}
+    path = writeBuildFile(written, data.get('name'), directory,
+                          _buildSecrets(written, data))
     try:
         yield services, ['-f', BUILD_FILE]
     finally:

@@ -4,6 +4,11 @@ What changed in each release of portmgr. The section of a version is also the bo
 
 ## [Unreleased]
 
+## [1.17.1] - 2026-11-30
+
+### Fixed
+- `r` and `b` failed with `service "…" declares unknown service "…" as additional contexts` when a build used `additional_contexts: x: service:<name>` and `<name>` was a build-only base behind a profile. The build file now carries every service named that way (transitively, whatever its profile); `r` still builds and pushes only the service itself, compose builds the base as its dependency.
+
 ## [1.17.0] - 2026-11-23
 
 ### Added
