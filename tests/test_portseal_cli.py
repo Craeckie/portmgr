@@ -115,3 +115,12 @@ def test_missing_path_is_an_error(tmp_path):
     result = portseal(["d", "nope"], tmp_path)
     assert result.returncode == 1
     assert "nope: no such file or directory" in result.stdout
+
+
+def test_unseal_reports_files_kept_because_plaintext_exists(repo, keys):
+    portseal(["e", "configs/secrets-alpha.sh"], repo)
+    # The plaintext is still there: d must say it left the file alone, not stay silent.
+    unsealed = portseal(["d", "configs"], repo, identity=keys["alpha"]["private"])
+    assert unsealed.returncode == 0, unsealed.stdout + unsealed.stderr
+    assert "configs/secrets-alpha.sh exists, kept" in unsealed.stdout
+    assert "0 decrypted, 1 kept (plaintext exists, --force overwrites)" in unsealed.stdout

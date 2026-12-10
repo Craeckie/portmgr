@@ -16,7 +16,7 @@ Everything here needs the `secrets` extra: `pip install portmgr[secrets]`.
 | Command | What it does |
 |---|---|
 | `portseal e <file>…` | Seal each file to `<file>.age` |
-| `portseal d [--force] [path…]` | Unseal every `*.age` below the paths (default `.`) whose plaintext is missing; `--force` overwrites existing plaintext. Files that weren't sealed for this host are skipped and counted |
+| `portseal d [--force] [path…]` | Unseal every `*.age` below the paths (default `.`) whose plaintext is missing; files whose plaintext exists are listed as kept, and `--force` overwrites them. Files that weren't sealed for this host are skipped and counted |
 | `portseal k [--all] [path…]` | Reseal files whose recipients no longer match `seal-recipients.yml`, without writing plaintext; `--all` reseals every file |
 | `portseal s [path…]` | Show who can unseal each file; exits 1 unless every file is `OK` |
 

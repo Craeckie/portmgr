@@ -453,13 +453,16 @@ def _cmd_seal(args, resolver, after_seal):
 
 
 def _cmd_unseal(args, resolver, after_seal):
-    skipped, done = 0, 0
+    skipped, kept, done = 0, 0, 0
     files, rc = _age_files(args.paths or ["."])
     for path in files:
         try:
             if unseal(path, force=args.force) == "decrypted":
                 print(f"decrypted {_show(path)}")
                 done += 1
+            else:
+                print(f"{_show(path[:-4])} exists, kept")
+                kept += 1
         except NotForThisHost:
             print(f"{_show(path)}: not sealed for this host")
             skipped += 1
@@ -470,7 +473,11 @@ def _cmd_unseal(args, resolver, after_seal):
         except Exception as exc:
             print(f"{_show(path)}: {exc}")
             rc = 1
-    print(f"\n{done} decrypted, {skipped} not sealed for this host")
+    summary = [f"{done} decrypted"]
+    if kept:
+        summary.append(f"{kept} kept (plaintext exists, --force overwrites)")
+    summary.append(f"{skipped} not sealed for this host")
+    print("\n" + ", ".join(summary))
     return rc
 
 

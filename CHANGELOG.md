@@ -4,6 +4,11 @@ What changed in each release of portmgr. The section of a version is also the bo
 
 ## [Unreleased]
 
+## [1.17.3] - 2026-12-10
+
+### Fixed
+- `portseal d` silently left out every file whose plaintext already existed, so a run looked like it had unsealed only some files. It now lists each one as `exists, kept` and counts them in the summary (`--force` overwrites).
+
 ## [1.17.2] - 2026-12-10
 
 ### Fixed
