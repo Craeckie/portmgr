@@ -238,3 +238,46 @@ def test_find_age_files_walks_dirs_and_skips_git(tmp_path):
         (tmp_path / p).write_text("")
     found = sealing.find_age_files([str(tmp_path)])
     assert found == [str(tmp_path / "a" / ".env.age"), str(tmp_path / "a" / "b" / "c.age")]
+
+
+def fake_tty(tmp_path, monkeypatch, answer):
+    """/dev/tty as a plain file; getpass writes its prompt to `stream`, like the real one."""
+    tty = tmp_path / "tty"
+    tty.write_text("")
+    monkeypatch.setattr(sealing, "TTY", str(tty))
+
+    def getpass(prompt="Password: ", stream=None):
+        stream.write(prompt)
+        stream.flush()
+        return answer
+
+    monkeypatch.setattr("getpass.getpass", getpass)
+    return tty
+
+
+def test_ask_writes_prompt_to_the_terminal(tmp_path, monkeypatch):
+    tty = fake_tty(tmp_path, monkeypatch, "key-pw")
+    assert sealing._ask("Passphrase for k: ") == "key-pw"
+    assert tty.read_text() == "Passphrase for k: "
+
+
+def test_passphrase_prompt_writes_to_the_terminal(tmp_path, monkeypatch):
+    tty = fake_tty(tmp_path, monkeypatch, "pw")
+    assert sealing.get_passphrase() == ("pw", "tty")
+    assert tty.read_text() == "Passphrase: "
+
+
+def test_unseal_cli_asks_identity_passphrase_once(tmp_path, keys, monkeypatch, capsys):
+    write_recipients(tmp_path, keys, rules=[{"path": "*", "hosts": ["alpha"]}])
+    for name in ("a", "b"):
+        (tmp_path / name).write_text(name)
+        sealing.seal(str(tmp_path / name))
+        (tmp_path / name).unlink()
+    protected = tmp_path / "recovery.age"
+    with open(keys["recovery"]["private"], "rb") as fh:
+        protected.write_bytes(pyrage.passphrase.encrypt(fh.read(), "key-pw"))
+    tty = fake_tty(tmp_path, monkeypatch, "wrong")
+    use_identity(monkeypatch, str(protected))
+    assert sealing.main(["d", str(tmp_path)]) == 1
+    assert tty.read_text().count("Passphrase for") == 1
+    assert "wrong passphrase" in capsys.readouterr().out

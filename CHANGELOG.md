@@ -4,6 +4,12 @@ What changed in each release of portmgr. The section of a version is also the bo
 
 ## [Unreleased]
 
+## [1.17.2] - 2026-12-10
+
+### Fixed
+- `portseal d`/`k` with a passphrase-protected identity (`PORTMGR_IDENTITY=key.age`) failed on every file with `Passphrase for …: no terminal to ask on`, even in a terminal: the prompt was written to `/dev/tty` opened read-only. The interactive `PORTMGR_PASSPHRASE` prompt for old scrypt files had the same bug.
+- An identity that can't be loaded (wrong passphrase, missing file, no terminal) now stops `d`/`k` after one error instead of failing, or asking again, once per file.
+
 ## [1.17.1] - 2026-11-30
 
 ### Fixed

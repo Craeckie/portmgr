@@ -27,6 +27,10 @@ class SealError(RuntimeError):
     pass
 
 
+class IdentityError(SealError):
+    """The identity itself can't be loaded; retrying per file won't help."""
+
+
 class NotForThisHost(SealError):
     pass
 
@@ -57,9 +61,7 @@ def get_passphrase():
     if env:
         return env, 'env'
     try:
-        with open("/dev/tty", "r") as tty:
-            import getpass
-            return getpass.getpass("Passphrase: ", stream=tty), 'tty'
+        return _tty_prompt("Passphrase: "), 'tty'
     except OSError:
         raise RuntimeError(
             "No passphrase available: set PORTMGR_PASSPHRASE or run interactively"
@@ -76,13 +78,22 @@ def _clear_passphrase():
     _passphrase = None
 
 
+TTY = "/dev/tty"
+
+
+def _tty_prompt(prompt):
+    # getpass writes the prompt to `stream` and reads from the terminal itself,
+    # so the stream must be writable.
+    import getpass
+    with open(TTY, "w") as tty:
+        return getpass.getpass(prompt, stream=tty)
+
+
 def _ask(prompt):
     try:
-        with open("/dev/tty", "r") as tty:
-            import getpass
-            return getpass.getpass(prompt, stream=tty)
+        return _tty_prompt(prompt)
     except OSError:
-        raise SealError(f"{prompt.rstrip(': ')}: no terminal to ask on")
+        raise IdentityError(f"{prompt.rstrip(': ')}: no terminal to ask on")
 
 
 # --- identities --------------------------------------------------------------
@@ -96,7 +107,7 @@ def _parse_age_keys(text, path):
     pyrage = _require_pyrage()
     keys = [line.strip() for line in text.splitlines() if line.strip().startswith("AGE-SECRET-KEY-")]
     if not keys:
-        raise SealError(f"no age or SSH private key in {path}")
+        raise IdentityError(f"no age or SSH private key in {path}")
     return [pyrage.x25519.Identity.from_str(k) for k in keys]
 
 
@@ -109,13 +120,13 @@ def _read_identity(path):
         try:
             text = pyrage.passphrase.decrypt(data, _ask(f"Passphrase for {path}: "))
         except pyrage.DecryptError:
-            raise SealError(f"wrong passphrase for {path}")
+            raise IdentityError(f"wrong passphrase for {path}")
         return _parse_age_keys(text.decode(), path)
     if b"PRIVATE KEY-----" in data:
         try:
             return [pyrage.ssh.Identity.from_buffer(data)]
         except Exception as exc:
-            raise SealError(f"cannot read SSH key {path}: {exc} (passphrase-protected SSH keys are not supported)")
+            raise IdentityError(f"cannot read SSH key {path}: {exc} (passphrase-protected SSH keys are not supported)")
     return _parse_age_keys(data.decode(errors="replace"), path)
 
 
@@ -133,7 +144,7 @@ def load_identities():
     for path in paths:
         if not os.path.isfile(path):
             if env:
-                raise SealError(f"identity file not found: {path} (from PORTMGR_IDENTITY)")
+                raise IdentityError(f"identity file not found: {path} (from PORTMGR_IDENTITY)")
             continue
         identities.extend(_read_identity(path))
     _identities = identities
@@ -452,6 +463,10 @@ def _cmd_unseal(args, resolver, after_seal):
         except NotForThisHost:
             print(f"{_show(path)}: not sealed for this host")
             skipped += 1
+        except IdentityError as exc:
+            print(f"{_show(path)}: {exc}")
+            rc = 1
+            break
         except Exception as exc:
             print(f"{_show(path)}: {exc}")
             rc = 1
@@ -465,6 +480,10 @@ def _cmd_rekey(args, resolver, after_seal):
     for path in files:
         try:
             result = rekey(path, resolver=resolver, force=args.all)
+        except IdentityError as exc:
+            print(f"{_show(path)}: {exc}")
+            rc = 1
+            break
         except Exception as exc:
             print(f"{_show(path)}: {exc}")
             rc = 1
