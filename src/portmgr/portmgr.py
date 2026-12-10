@@ -56,6 +56,8 @@ class bcolors:
 
 command_list = {}
 action_list = []
+# Stacks and plain leaf dirs (see walk()), in walk order; for 'plain_dirs' commands.
+traversal_order = []
 command_extra = []
 
 
@@ -166,8 +168,10 @@ def split_argv(argv, commands):
 
 
 def walk(cur_directory, names=None, _seen=None):
-    """Yield ('dir', path) for every directory the sub files reach and
-    ('stack', path) where traverse() adds a target, in traversal order.
+    """Yield ('dir', path) for every directory the sub files reach,
+    ('stack', path) where traverse() adds a target and ('plain', path) for a
+    reached directory with neither a sub file nor a compose file (such as
+    _includes/), in traversal order.
     `names` defaults to sub_names; no global state is touched."""
     names = sub_names if names is None else names
     seen = set() if _seen is None else _seen
@@ -176,9 +180,13 @@ def walk(cur_directory, names=None, _seen=None):
         return
     seen.add(key)
     yield 'dir', cur_directory
+    compose_paths = [os.path.join(cur_directory, name) for name in compose_names]
+    if not any(os.path.isfile(os.path.join(cur_directory, n)) for n in names) \
+            and not any(os.path.isfile(path) for path in compose_paths):
+        yield 'plain', cur_directory
+        return
     for sub_name in names:
         sub_path = os.path.join(cur_directory, sub_name)
-        compose_paths = [os.path.join(cur_directory, name) for name in compose_names]
 
         if os.path.isfile(sub_path):  # has sub folders
             for sub_folder in read_yaml(sub_path) or []:
@@ -189,8 +197,19 @@ def walk(cur_directory, names=None, _seen=None):
 
 def traverse(cur_directory):
     for kind, directory in walk(cur_directory):
+        if kind in ('stack', 'plain') and directory not in traversal_order:
+            traversal_order.append(directory)
         if kind == 'stack':
             addCommand(directory)
+
+
+def actions_for(cmd):
+    """The targets of one command: the stacks, or for a command flagged
+    'plain_dirs' the stacks and plain leaf dirs in walk order."""
+    if not cmd.get('plain_dirs'):
+        return action_list
+    return [next((a for a in action_list if a['directory'] == d), None) or make_action(d)
+            for d in traversal_order]
 
 
 def main():
@@ -266,7 +285,7 @@ def main():
 
         # Some commands (seal/unseal) act on files, not compose stacks, so they
         # should still run in a directory that has no docker-compose.yml.
-        actions = action_list
+        actions = actions_for(cur_cmd)
         if not actions and cur_cmd.get('standalone'):
             actions = [make_action(base_directory)]
 

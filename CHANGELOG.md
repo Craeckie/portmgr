@@ -4,6 +4,11 @@ What changed in each release of portmgr. The section of a version is also the bo
 
 ## [Unreleased]
 
+## [1.18.0] - 2026-12-10
+
+### Added
+- `portmgr D` also unseals below every listed directory that has neither a compose file nor a sub file, such as `_includes/`: list it in a dckrsub file and one `portmgr D` on a host unseals everything that host's stacks need. Compose commands ignore such directories. A file reached twice is unsealed once.
+
 ## [1.17.3] - 2026-12-10
 
 ### Fixed

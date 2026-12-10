@@ -81,3 +81,74 @@ def test_unseal_rejects_other_arguments(tmp_path):
     result = run_portmgr(["D", "x"], cwd=tmp_path)
     assert result.returncode == 2
     assert "D takes only '--force', not 'x'" in result.stderr
+
+
+def seal_in_place(path, cwd):
+    """Seal path with the test passphrase only, as `portseal e` does."""
+    env = dict(os.environ)
+    env["PORTMGR_PASSPHRASE"] = "correct horse battery staple"
+    env["PORTMGR_IDENTITY"] = "/nonexistent"
+    result = subprocess.run([sys.executable, "-m", "portmgr.portseal", "e", str(path)],
+                            cwd=str(cwd), capture_output=True, text=True, env=env,
+                            stdin=subprocess.DEVNULL)
+    assert result.returncode == 0, result.stdout + result.stderr
+    path.unlink()
+
+
+@pytest.fixture
+def host_tree(tmp_path):
+    # dckrsub-h.yml -> [stack, _includes]; other/ is reached by no chain.
+    (tmp_path / "dckrsub-h.yml").write_text("- stack\n- _includes\n")
+    files = {
+        "stack/docker-compose.yml": "services: {}\n",
+        "stack/.env": "A=1\n",
+        "stack/config/x": "x\n",
+        "_includes/t": "token\n",
+        "other/y": "y\n",
+    }
+    for name, text in files.items():
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_text(text)
+    for name in (".env", "config/x"):
+        seal_in_place(tmp_path / "stack" / name, tmp_path)
+    seal_in_place(tmp_path / "_includes" / "t", tmp_path)
+    seal_in_place(tmp_path / "other" / "y", tmp_path)
+    return tmp_path
+
+
+def run_host(args, cwd):
+    env = dict(os.environ)
+    env["PORTMGR_PASSPHRASE"] = "correct horse battery staple"
+    env["PORTMGR_SUB_NAME"] = "dckrsub-h.yml"
+    return subprocess.run([sys.executable, "-m", "portmgr", *args], cwd=str(cwd),
+                          capture_output=True, text=True, env=env)
+
+
+def test_unseal_reaches_plain_leaf_dirs_of_the_chain(host_tree):
+    result = run_host(["D"], host_tree)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert (host_tree / "stack" / ".env").read_text() == "A=1\n"
+    assert (host_tree / "stack" / "config" / "x").read_text() == "x\n"
+    assert (host_tree / "_includes" / "t").read_text() == "token\n"
+    assert not (host_tree / "other" / "y").exists()
+    assert "not sealed for this host" not in result.stdout
+
+
+def test_compose_commands_ignore_plain_dirs(host_tree):
+    # S is a per-stack command: _includes must not show up as a target.
+    result = run_host(["S"], host_tree)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "_includes" not in result.stdout
+    assert "Failed" not in result.stdout
+
+
+def test_unseal_file_reached_twice_only_once(host_tree):
+    # _includes is reached as a plain dir and again below the base dir listed
+    # as a second plain dir: its file must be decrypted once, even with --force.
+    (host_tree / "dckrsub-h.yml").write_text("- stack\n- _includes\n- wrap\n")
+    (host_tree / "wrap").mkdir()
+    (host_tree / "wrap" / "dckrsub.yml").write_text("- ../_includes\n- ../stack/config\n")
+    result = run_host(["D", "--force"], host_tree)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert result.stdout.count("decrypted t.age") == 1, result.stdout
+    assert result.stdout.count("x.age") == 1, result.stdout

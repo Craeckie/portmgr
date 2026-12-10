@@ -3,6 +3,9 @@ import os
 from portmgr import command_list, command_extra
 from portmgr import sealing, secrets
 
+# .age files handled in this run: nested or overlapping targets reach some twice.
+_done = set()
+
 
 def func(action):
     other = [arg for arg in command_extra if arg != '--force']
@@ -24,6 +27,10 @@ def func(action):
         return 0
 
     for age_path in age_files:
+        key = os.path.realpath(age_path)
+        if key in _done:
+            continue
+        _done.add(key)
         target = age_path[:-4]
         if os.path.exists(target) and not force:
             continue
@@ -48,5 +55,6 @@ command_list['D'] = {
     'ord': 'nrm',
     'fnc': func,
     'standalone': True,
+    'plain_dirs': True,
     'args': ('--force',),
 }

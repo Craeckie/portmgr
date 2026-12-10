@@ -20,7 +20,7 @@ Everything here needs the `secrets` extra: `pip install portmgr[secrets]`.
 | `portseal k [--all] [path…]` | Reseal files whose recipients no longer match `seal-recipients.yml`, without writing plaintext; `--all` reseals every file |
 | `portseal s [path…]` | Show who can unseal each file; exits 1 unless every file is `OK` |
 
-Inside a compose tree, `portmgr E <file>` and `portmgr D` do the same as `portseal e` and `portseal d` for each stack. `portmgr D` unseals the files in each stack's directory and below it, such as `config/settings.yml.age`, and skips files not sealed for this host. Files outside any stack, such as a shared `_includes/` directory, are reached with `portseal d` from the top of the tree.
+Inside a compose tree, `portmgr E <file>` and `portmgr D` do the same as `portseal e` and `portseal d` for each stack. `portmgr D` unseals the files below every leaf the dckrsub chain reaches: each stack's directory and below it, such as `config/settings.yml.age`, and each listed directory that has neither a compose file nor a sub file. So a shared `_includes/` directory is reached by listing it in a dckrsub file; the compose commands ignore such a directory. Files not sealed for this host are skipped, and a file reached twice is unsealed once.
 
 To shorten it in the shell, add `alias pz=portseal` to `~/.bashrc`, or `abbr pz portseal` to `~/.config/fish/config.fish`.
 

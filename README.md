@@ -119,7 +119,7 @@ This creates `.env.age` and writes a `.migrated` marker. Commit the `.age` file 
 ```
 portmgr D
 ```
-Recurses via `dckrsub.yml` and decrypts every `*.age` in each stack's directory and below it whose plaintext is missing. Files not sealed for this host are skipped. Use `portmgr D --force` to overwrite existing plaintext from the sealed copy.
+Recurses via `dckrsub.yml` and decrypts every `*.age` whose plaintext is missing, in each stack's directory and below it and in each listed directory without a compose file (list `_includes` in a dckrsub file to have it unsealed). Files not sealed for this host are skipped. Use `portmgr D --force` to overwrite existing plaintext from the sealed copy.
 
 **Outside a compose tree, or for the whole tree at once**, use `portseal` (installed with portmgr):
 ```

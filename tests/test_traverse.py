@@ -1,3 +1,5 @@
+import os
+
 import pytest
 
 from portmgr import portmgr
@@ -6,10 +8,14 @@ from portmgr import portmgr
 @pytest.fixture
 def reset_globals():
     saved = list(portmgr.action_list)
+    saved_order = list(portmgr.traversal_order)
     portmgr.action_list.clear()
+    portmgr.traversal_order.clear()
     yield
     portmgr.action_list.clear()
     portmgr.action_list.extend(saved)
+    portmgr.traversal_order.clear()
+    portmgr.traversal_order.extend(saved_order)
 
 
 def make_leaf(directory):
@@ -97,3 +103,43 @@ def test_traverse_host_file_and_default_add_up(tmp_path, reset_globals, monkeypa
 
     relatives = [a["relative"] for a in portmgr.action_list]
     assert relatives == ["host/a", "common/b", "common/c"]
+
+
+def test_walk_yields_plain_for_dir_without_sub_or_compose(tmp_path):
+    (tmp_path / "dckrsub.yml").write_text("- a\n- _includes\n")
+    make_leaf(tmp_path / "a")
+    (tmp_path / "_includes").mkdir()
+
+    events = list(portmgr.walk(str(tmp_path), ["dckrsub.yml"]))
+
+    assert events == [
+        ("dir", str(tmp_path)),
+        ("dir", str(tmp_path / "a")),
+        ("stack", str(tmp_path / "a")),
+        ("dir", str(tmp_path / "_includes")),
+        ("plain", str(tmp_path / "_includes")),
+    ]
+
+
+def test_traverse_adds_only_stacks(tmp_path, reset_globals):
+    (tmp_path / "dckrsub.yml").write_text("- a\n- _includes\n")
+    make_leaf(tmp_path / "a")
+    (tmp_path / "_includes").mkdir()
+
+    portmgr.base_directory = str(tmp_path)
+    portmgr.traverse(str(tmp_path))
+
+    assert [a["relative"] for a in portmgr.action_list] == ["a"]
+    assert [os.path.basename(d) for d in portmgr.traversal_order] == ["a", "_includes"]
+
+
+def test_actions_for_plain_dirs_in_walk_order(tmp_path, reset_globals):
+    (tmp_path / "dckrsub.yml").write_text("- _includes\n- a\n")
+    make_leaf(tmp_path / "a")
+    (tmp_path / "_includes").mkdir()
+
+    portmgr.base_directory = str(tmp_path)
+    portmgr.traverse(str(tmp_path))
+
+    assert [a["relative"] for a in portmgr.actions_for({'plain_dirs': True})] == ["_includes", "a"]
+    assert [a["relative"] for a in portmgr.actions_for({})] == ["a"]
