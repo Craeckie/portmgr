@@ -56,11 +56,12 @@ The following commands are available. The respective docker-compose commands are
   S   Show secret migration status (requires portmgr[secrets])
   M   Move literal environment values from the compose file into .env
   R   Rotate postgres/mariadb passwords and write new values to .env
+  U   Upgrade PostgreSQL to the major of its image by dump/restore
 ```
 
 You combine multiple commands. For example `portmgr dul`, runs docker compose with `down`, `up` and `logs`, thus stopping, removing and starting all containers and then showing the logs.
 
-Commands are read the way `tar` reads its options: `dul`, `-dul`, `-d -u -l` and `du -l` are the same, but a word of command letters only counts in first position. Everything after the commands is an argument, never a command, so `portmgr E pass` seals the file `pass`. Only `E` (files) and `D` (`--force`) take arguments; a stray word such as `portmgr du l` is an error and runs nothing.
+Commands are read the way `tar` reads its options: `dul`, `-dul`, `-d -u -l` and `du -l` are the same, but a word of command letters only counts in first position. Everything after the commands is an argument, never a command, so `portmgr E pass` seals the file `pass`. Only `E` (files), `D` (`--force`) and `U` (`--status`, `--stop-clients`, `--prune`, `--yes`) take arguments; a stray word such as `portmgr du l` is an error and runs nothing.
 
 ### Building images
 `b` and `r` read the `build`, `image` and `platform` of every service that has its own `build:` straight from the compose file and run `docker compose -f .portmgr-build.yml build` (`r` also `push`, or `docker buildx bake` with `PORTMGR_MULTI_PLATFORM`) on a temporary file holding only those keys, removed afterwards. A host that only builds images doesn't need the stack's `.env`, sealed `extends` files or anything else the rest of the compose file refers to. Services with `profiles:` are built only when `COMPOSE_PROFILES` names one of them.
@@ -83,6 +84,41 @@ portmgr's stdout is line-buffered and flushed before every subprocess, so each `
 | `PORTMGR_LOG_DIR=<dir>` | Each stack's output, portmgr's own and every subprocess's, goes to `<dir>/<stack>.log` (`/` in the stack's path becomes `__`). stdout keeps one line per stack: `-> <stack> OK\|FAILED\|SKIPPED (3m12s)`. A second command in the same run (`portmgr br`) appends to the same log. |
 | `PORTMGR_RESULTS=<file>` | Appends one JSON line per stack and command: `stack`, `command`, `rc` (null when skipped), `status` (`ok`, `failed`, `skipped`), `start` (UTC, ISO 8601), `duration_s`, `log` (path or null), `images` (for `r` and `b`: the `image:` of each service with its own `build:`, variables expanded from the shell and `.env`; otherwise `[]`). |
 | `PORTMGR_STOP_FILE=<file>` | Once this file exists, every stack not started yet is skipped and recorded as `skipped`; the stack that is running finishes. Lets a watcher stop a run whose failures all share one cause. |
+
+### Database major upgrades
+A new PostgreSQL major doesn't read the old major's data dir, and since 18 the official image keeps its data in `/var/lib/postgresql/<major>/docker` instead of `/var/lib/postgresql/data`. `portmgr U` moves a stack's data to the major of its compose image by dump and restore, and never writes to the old cluster.
+
+To upgrade, mount the data dir **one level up** and bump the image in one change, then run `U` in the stack:
+
+```yaml
+services:
+  db:
+    image: postgres:18          # was postgres:14
+    volumes:
+      - ./db:/var/lib/postgresql  # was ./db:/var/lib/postgresql/data
+```
+
+```
+git pull && portmgr U
+```
+
+The new cluster goes to `./db/18/docker`, next to the old one, which stays where it was: reverting the compose change goes back to it. A later 18 → 19 needs only the tag.
+
+`U`, for each PostgreSQL service with no cluster at its image's `PGDATA` but an older one below the same mount:
+1. Checks, without changing anything: the old container runs and its data is that older cluster; there is twice the database size free (and the size again for the dump); the new image has every extension in use; no role has an md5 password hash unless `POSTGRES_HOST_AUTH_METHOD=md5`; no `pg_dump` is running; the new image's client can log in to the old server.
+2. Stops the other services of the stack. Connections from other stacks' containers stop it, unless `--stop-clients` is given: then they are stopped too and started again at the end.
+3. Dumps roles and every database into `.dbup/<date>-<service>-<old>to<new>/` with the **new** image's `pg_dumpall`/`pg_dump`, run in the old container's network namespace, then stops (doesn't remove) the old container.
+4. Starts the new image without network on `<mount>/<major>`, with the service's environment, user and command, and restores with `pg_restore`. Each database keeps its owner, encoding and collation.
+5. Compares databases, encodings and collations, extensions, roles and the exact row count of every table. On any difference, and on any error or Ctrl-C up to here, it deletes the new cluster and starts the old container and the stack again.
+6. Runs `docker compose up -d`. Settings the old cluster had set in `postgresql.conf` or on its command line, and the new one doesn't, are listed so they can go into `command: -c …`.
+
+`portmgr U --status` is a read-only report for every database service: image and running version, size, free space, layout state, extensions missing in the new image, clients from other stacks, md5 hashes, and for MariaDB the server version and whether the tag floats. It is safe to run over a whole tree.
+
+`portmgr U --prune` deletes `.dbup/` and the old clusters, once the new server runs. It asks first, unless `--yes` is given.
+
+Only bind mounts are supported, and only PostgreSQL. A MariaDB service is reported but not upgraded.
+
+**`u` doesn't start such a stack.** Without the guard, a tag-only bump would start an empty database: the 18 image doesn't notice an old cluster at `14/data`. So `u` skips a stack with a PostgreSQL service that still needs `U`, or whose `PGDATA` is on no mount while something is mounted below `/var/lib/postgresql`. It prints why and leaves the old containers running; the rest of the tree goes on. The check reads the data dir directly, or in a throwaway container of the service's image when the dir isn't readable. `PORTMGR_DB_GUARD=off` turns it off.
 
 ### Installation
 ```

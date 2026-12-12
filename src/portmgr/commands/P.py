@@ -1,30 +1,20 @@
-import json
 import os
 import re
 import secrets as pysecrets
 import string
-from subprocess import run, check_output, PIPE
+from subprocess import run
 
-from portmgr import command_list
+from portmgr import command_list, dbdocker, dbup
 
 _ALPHABET = string.ascii_letters + string.digits
 _PW_LEN = 32
-
-_POSTGRES_IMGS = ('postgres', 'postgresql')
-_MARIADB_IMGS = ('mariadb', 'mysql')
 
 
 def _gen_password():
     return ''.join(pysecrets.choice(_ALPHABET) for _ in range(_PW_LEN))
 
 
-def _db_type(image):
-    img = (image or '').lower()
-    if any(k in img for k in _POSTGRES_IMGS):
-        return 'postgres'
-    if any(k in img for k in _MARIADB_IMGS):
-        return 'mariadb'
-    return None
+_db_type = dbup.db_type
 
 
 def _dotenv_write(path, updates):
@@ -63,15 +53,7 @@ def _dotenv_read(path):
     return result
 
 
-def _compose_services(directory, interpolate=True):
-    args = ['docker', 'compose', 'config', '--format', 'json']
-    if not interpolate:
-        args.append('--no-interpolate')
-    try:
-        data = check_output(args, cwd=directory, stderr=PIPE)
-        return json.loads(data).get('services', {})
-    except Exception:
-        return {}
+_compose_services = dbdocker.compose_services
 
 
 # A value that is exactly one variable reference: $NAME, ${NAME}, ${NAME:-x},
@@ -79,11 +61,7 @@ def _compose_services(directory, interpolate=True):
 _REF = re.compile(r'^\$(?:\{([A-Za-z_]\w*)(?::?[-?][^}]*)?\}|([A-Za-z_]\w*))$')
 
 
-def _env_dict(env):
-    """`config --no-interpolate` keeps a list-form environment as K=V strings."""
-    if isinstance(env, list):
-        return dict(e.split('=', 1) if '=' in e else (e, None) for e in env)
-    return env or {}
+_env_dict = dbup.env_dict
 
 
 def _env_name(raw_env, key):

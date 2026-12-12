@@ -4,6 +4,7 @@ import subprocess
 
 import pytest
 
+from portmgr import dbdocker
 from portmgr.commands import P
 
 
@@ -20,12 +21,13 @@ class FakeCompose:
         self.resolved = resolved
         self.handler = handler
         self.execs = []
-        monkeypatch.setattr(P, "check_output", self._check_output)
+        monkeypatch.setattr(dbdocker, "_run", self._config)
         monkeypatch.setattr(P, "run", self._run)
 
-    def _check_output(self, args, **kwargs):
+    def _config(self, args, **kwargs):
+        assert args[:3] == ["docker", "compose", "config"]
         services = self.raw if "--no-interpolate" in args else self.resolved
-        return json.dumps({"services": services}).encode()
+        return subprocess.CompletedProcess(args, 0, json.dumps({"services": services}), "")
 
     def _run(self, args, **kwargs):
         assert args[:4] == ["docker", "compose", "exec", "-T"]

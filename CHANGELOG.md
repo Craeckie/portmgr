@@ -4,6 +4,15 @@ What changed in each release of portmgr. The section of a version is also the bo
 
 ## [Unreleased]
 
+## [1.19.0] - 2026-12-12
+
+### Added
+- `portmgr U` upgrades a stack's PostgreSQL to the major of its compose image by dump and restore: it checks space, extensions, md5 hashes and clients first, dumps with the new image's tools into `.dbup/`, restores into `<mount>/<major>/docker` and compares row counts table by table. On any difference it deletes the new cluster and starts the old one again; the old cluster is never written to.
+- `portmgr U --status` reports every database service of a tree read-only (versions, size, layout, missing extensions, clients from other stacks), `--stop-clients` also stops and restarts other stacks' clients, and `--prune` deletes the dumps and old clusters afterwards.
+
+### Changed
+- `u` skips a stack whose PostgreSQL data still needs `portmgr U`, or whose `PGDATA` is on no mount, instead of starting an empty database; the old containers keep running. `PORTMGR_DB_GUARD=off` turns the check off.
+
 ## [1.18.0] - 2026-12-10
 
 ### Added
