@@ -383,6 +383,8 @@ class FakeDocker:
             sub = a[2:]
             if sub[:1] == ['config']:
                 return self.ok(a, json.dumps(self.config))
+            if sub[:3] == ['ps', '-a', '-q'] and sub[3:4] in (['wiki-db'], ['books-db']):
+                return self.ok(a, f'cid-{sub[3]}\n')
             if sub[:3] == ['ps', '-a', '-q']:
                 return self.ok(a, 'newcid\n' if self.up_done else 'oldcid\n')
             if sub[:2] == ['ps', '--services']:
@@ -420,7 +422,11 @@ class FakeDocker:
             if program in ('pg_restore', 'vacuumdb'):
                 return self.ok(a)
             if program == 'sh' and 'mariadbd' in rest[-1]:
-                return self.ok(a, 'mariadbd  Ver 11.4.2-MariaDB\n11.4.2-MariaDB\n')
+                # like the real shell: version printed, but `cat` of a missing
+                # mysql_upgrade_info used to decide the exit code
+                if container.startswith('cid-wiki'):
+                    return subprocess.CompletedProcess(a, 1, 'mariadbd  Ver 11.4.2-MariaDB\n', '')
+                return subprocess.CompletedProcess(a, 1, 'mysqld  Ver 8.0.32 for Linux\n', '')
             raise AssertionError(f'unexpected exec {a}')
         if a[:2] == ['docker', 'stop']:
             self.stopped.add(a[2])
@@ -635,6 +641,7 @@ def test_status_is_read_only(stack, monkeypatch, capsys):
     stack_dir, data = stack
     fake = FakeDocker(monkeypatch, stack_dir, data, clients={'172.18.0.9': 'bridge-1'})
     fake.config['services']['wiki-db'] = {'image': 'mariadb'}
+    fake.config['services']['books-db'] = {'image': 'mysql/mysql-server'}
     assert _run_U(monkeypatch, stack_dir, '--status') == 0
     out = capsys.readouterr().out
     assert 'db (postgres:18): needs-upgrade' in out
@@ -642,7 +649,10 @@ def test_status_is_read_only(stack, monkeypatch, capsys):
     assert 'extensions: all in the new image' in out
     assert 'clients from other stacks: bridge-1' in out
     assert 'wiki-db (mariadb): mariadb (floating tag' in out
-    assert 'running mariadbd Ver 11.4.2-MariaDB 11.4.2-MariaDB' in out
+    assert 'running mariadbd Ver 11.4.2-MariaDB' in out
+    assert 'books-db (mysql/mysql-server): mysql (floating tag' in out
+    assert 'running mysqld Ver 8.0.32 for Linux' in out
+    assert 'version unknown' not in out
     writes = [c for c in fake.calls if c[:2] in (['docker', 'stop'], ['docker', 'start'])
               or c[:3] in (['docker', 'compose', 'stop'], ['docker', 'compose', 'up'])
               or (c[:2] == ['docker', 'run'] and not any(v.endswith(':ro') for v in c)

@@ -4,6 +4,12 @@ What changed in each release of portmgr. The section of a version is also the bo
 
 ## [Unreleased]
 
+## [1.19.1] - 2026-12-12
+
+### Fixed
+- `U --status` shows the MariaDB/MySQL server version again: a missing `mysql_upgrade_info` made every such service print `running (version unknown)`.
+- `U --status` labels MySQL images (`mysql/mysql-server`, `mysql`) as `mysql` instead of `mariadb`.
+
 ## [1.19.0] - 2026-12-12
 
 ### Added

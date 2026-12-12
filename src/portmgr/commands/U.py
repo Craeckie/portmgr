@@ -115,15 +115,19 @@ def _own_containers(directory):
 def _mariadb_status(directory, name, service):
     image = service.get('image') or ''
     floating = '' if dbup.image_major(image) else ' (floating tag: the next pull may jump a major)'
-    lines = [f'{name} ({image}): mariadb{floating}']
+    kind = 'mysql' if 'mariadb' not in image.lower() else 'mariadb'
+    lines = [f'{name} ({image}): {kind}{floating}']
     cid = dd.container_of(directory, name)
     if cid is None or not dd.is_running(cid):
         lines.append('not running')
         return lines
+    # Judge by the output, not the exit code: a missing mysql_upgrade_info
+    # (MySQL, fresh MariaDB data dirs) must not hide the version.
     out = dd._run(['docker', 'exec', cid, 'sh', '-c',
                    'mariadbd --version 2>/dev/null || mysqld --version 2>/dev/null; '
-                   'cat /var/lib/mysql/mysql_upgrade_info 2>/dev/null'])
-    text = ' '.join(out.stdout.split()) if out.returncode == 0 else '(version unknown)'
+                   'f=/var/lib/mysql/mysql_upgrade_info; '
+                   '[ -r "$f" ] && echo "data dir upgraded by $(cat "$f")"; true'])
+    text = ' '.join((out.stdout or '').split()) or '(version unknown)'
     lines.append(f'running {text}')
     return lines
 
