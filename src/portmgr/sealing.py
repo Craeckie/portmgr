@@ -117,8 +117,10 @@ def _read_identity(path):
         data = fh.read()
     if data.startswith(b"age-encryption.org/v1") or data.startswith(b"-----BEGIN AGE ENCRYPTED FILE"):
         # An identity file protected with `age -p`.
+        # PORTMGR_IDENTITY_PASSPHRASE is for runs with no terminal (Ansible, cron).
+        passphrase = os.environ.get("PORTMGR_IDENTITY_PASSPHRASE") or _ask(f"Passphrase for {path}: ")
         try:
-            text = pyrage.passphrase.decrypt(data, _ask(f"Passphrase for {path}: "))
+            text = pyrage.passphrase.decrypt(data, passphrase)
         except pyrage.DecryptError:
             raise IdentityError(f"wrong passphrase for {path}")
         return _parse_age_keys(text.decode(), path)

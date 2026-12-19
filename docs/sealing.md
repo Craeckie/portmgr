@@ -83,7 +83,7 @@ The recovery key unseals every file. You need it when a host loses its key (a re
 
 1. Create it on a trusted machine: `age-keygen -o recovery.txt`. The line `# public key: age1…` is what goes into `recovery`.
 2. Keep the private key off every server: in your password manager, plus an offline copy (paper or a USB stick).
-3. Optionally protect the key file with a passphrase: `age -p -o recovery.txt.age recovery.txt`, then delete `recovery.txt`. `portseal` asks for the passphrase when `PORTMGR_IDENTITY` points to `recovery.txt.age`.
+3. Optionally protect the key file with a passphrase: `age -p -o recovery.txt.age recovery.txt`, then delete `recovery.txt`. `portseal` asks for the passphrase when `PORTMGR_IDENTITY` points to `recovery.txt.age`. Where there is no terminal to ask on (Ansible's `command` module, cron), set `PORTMGR_IDENTITY_PASSPHRASE` to the key's passphrase instead; it is read from the environment of that one process, so don't export it in a shell profile.
 4. Test it once, in a fresh clone of the repository: `PORTMGR_IDENTITY=recovery.txt.age portseal d`.
 
 The recovery key's public half isn't secret, but its integrity matters: whoever can swap it gets every file sealed afterwards. Change `seal-recipients.yml` through reviewed commits.

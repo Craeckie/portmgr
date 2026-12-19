@@ -4,6 +4,11 @@ What changed in each release of portmgr. The section of a version is also the bo
 
 ## [Unreleased]
 
+## [1.20.0] - 2026-12-19
+
+### Added
+- `PORTMGR_IDENTITY_PASSPHRASE`: the passphrase of a passphrase-protected identity file (`age -p`, e.g. the recovery key) for runs with no terminal, such as Ansible's `command` module. Without it, `portseal d`/`k` asks only on `/dev/tty` and fails with "no terminal to ask on".
+
 ## [1.19.1] - 2026-12-12
 
 ### Fixed

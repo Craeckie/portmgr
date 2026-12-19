@@ -179,7 +179,7 @@ Finds postgres and mariadb/mysql services in each compose stack, generates a new
 
 Every rotated password is printed under its `.env` name, with the old and the new value each on its own `old:` / `new:` line, also when only part of a service could be rotated, so you can replace the old value wherever else it is configured. The output contains the passwords in clear text; keep it out of logs you share. Re-seal `.env` with `portmgr E .env` afterwards if you keep a `.env.age`.
 
-**Keys:** files sealed to host keys are unsealed with `~/.ssh/id_ed25519`, or the keys in `PORTMGR_IDENTITY` (comma-separated paths). For passphrase-sealed files portmgr prompts once and caches the passphrase for the rest of the run; for non-interactive use, set `PORTMGR_PASSPHRASE=<passphrase>`.
+**Keys:** files sealed to host keys are unsealed with `~/.ssh/id_ed25519`, or the keys in `PORTMGR_IDENTITY` (comma-separated paths). For passphrase-sealed files portmgr prompts once and caches the passphrase for the rest of the run; for non-interactive use, set `PORTMGR_PASSPHRASE=<passphrase>`. A passphrase-protected identity file (`PORTMGR_IDENTITY=recovery.txt.age`) asks on the terminal; for non-interactive use set `PORTMGR_IDENTITY_PASSPHRASE=<passphrase>`.
 
 After running `portmgr u`, a footer line is printed if any services have not yet been sealed.
 

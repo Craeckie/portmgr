@@ -214,6 +214,36 @@ def test_passphrase_protected_identity(tmp_path, keys, monkeypatch):
     assert sealing.unseal(age_path) == "decrypted"
 
 
+def _protected_identity_setup(tmp_path, keys):
+    write_recipients(tmp_path, keys, rules=[{"path": "*", "hosts": ["alpha"]}])
+    secret = tmp_path / "s"
+    secret.write_text("x")
+    age_path = sealing.seal(str(secret))
+    secret.unlink()
+    protected = tmp_path / "recovery.age"
+    with open(keys["recovery"]["private"], "rb") as fh:
+        protected.write_bytes(pyrage.passphrase.encrypt(fh.read(), "key-pw"))
+    return age_path, protected
+
+
+def test_identity_passphrase_from_env_needs_no_terminal(tmp_path, keys, monkeypatch):
+    # Ansible's command module has no controlling terminal: the env var is the only way in.
+    age_path, protected = _protected_identity_setup(tmp_path, keys)
+    monkeypatch.setattr(sealing, "TTY", str(tmp_path / "no-such-tty"))
+    monkeypatch.setenv("PORTMGR_IDENTITY_PASSPHRASE", "key-pw")
+    use_identity(monkeypatch, str(protected))
+    assert sealing.unseal(age_path) == "decrypted"
+
+
+def test_wrong_identity_passphrase_in_env_is_an_error(tmp_path, keys, monkeypatch):
+    age_path, protected = _protected_identity_setup(tmp_path, keys)
+    monkeypatch.setattr(sealing, "TTY", str(tmp_path / "no-such-tty"))
+    monkeypatch.setenv("PORTMGR_IDENTITY_PASSPHRASE", "wrong")
+    use_identity(monkeypatch, str(protected))
+    with pytest.raises(sealing.IdentityError, match="wrong passphrase"):
+        sealing.unseal(age_path)
+
+
 def test_missing_named_identity_is_an_error(tmp_path, keys, monkeypatch):
     write_recipients(tmp_path, keys, rules=[{"path": "*", "hosts": ["alpha"]}])
     secret = tmp_path / "s"
