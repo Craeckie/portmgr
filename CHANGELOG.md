@@ -4,6 +4,15 @@ What changed in each release of portmgr. The section of a version is also the bo
 
 ## [Unreleased]
 
+## [1.20.1] - 2026-12-24
+
+### Fixed
+- `D` no longer unseals `*.age` files inside a stack's bind-mounted data: in a git checkout it only takes the files git tracks, submodules included. Before, it could write another checkout's secrets as plaintext into that data, or stop at a passphrase prompt for them.
+
+### Changed
+- `D` in a git checkout leaves untracked `.age` files sealed and names those beside a compose file; `git add` them first, or use `portseal d <file>`.
+- Outside a git checkout, `D` no longer enters nested repositories, and never prompts for a passphrase-sealed file below a stack's directory.
+
 ## [1.20.0] - 2026-12-19
 
 ### Added

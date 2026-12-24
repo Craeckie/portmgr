@@ -35,6 +35,10 @@ class NotForThisHost(SealError):
     pass
 
 
+class NeedsPassphrase(SealError):
+    """Opening the file would take a prompt, and the caller ruled that out."""
+
+
 def _load_pyrage():
     try:
         import pyrage
@@ -314,10 +318,19 @@ def _write_atomic(path, data):
     os.replace(tmp, path)
 
 
-def _decrypt(data, path_age):
+def _decrypt(data, path_age, ask=True):
     pyrage = _require_pyrage()
     name = os.path.basename(path_age)
     if _is_passphrase(header_stanzas(data)):
+        if not ask:
+            # Only a passphrase already at hand; a wrong one stays cached.
+            passphrase = _passphrase or os.environ.get("PORTMGR_PASSPHRASE")
+            if passphrase:
+                try:
+                    return pyrage.passphrase.decrypt(data, passphrase)
+                except Exception:
+                    pass
+            raise NeedsPassphrase(f"{name}: needs another passphrase")
         while True:
             passphrase, source = get_passphrase()
             try:
@@ -357,7 +370,7 @@ def seal(path, resolver=None):
     return age_path
 
 
-def unseal(path_age, force=False):
+def unseal(path_age, force=False, ask=True):
     path_age = os.path.abspath(path_age)
     if not path_age.endswith(".age"):
         raise ValueError(f"Not a sealed file: {path_age}")
@@ -366,7 +379,7 @@ def unseal(path_age, force=False):
         return "skipped"
     with open(path_age, "rb") as fh:
         data = fh.read()
-    plaintext = _decrypt(data, path_age)
+    plaintext = _decrypt(data, path_age, ask=ask)
     with open(target, "wb") as fh:
         fh.write(plaintext)
     return "decrypted"

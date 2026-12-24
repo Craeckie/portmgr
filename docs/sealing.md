@@ -22,6 +22,13 @@ Everything here needs the `secrets` extra: `pip install portmgr[secrets]`.
 
 Inside a compose tree, `portmgr E <file>` and `portmgr D` do the same as `portseal e` and `portseal d` for each stack. `portmgr D` unseals the files below every leaf the dckrsub chain reaches: each stack's directory and below it, such as `config/settings.yml.age`, and each listed directory that has neither a compose file nor a sub file. So a shared `_includes/` directory is reached by listing it in a dckrsub file; the compose commands ignore such a directory. Files not sealed for this host are skipped, and a file reached twice is unsealed once.
 
+`portmgr D` only takes files that belong to the compose tree, since a stack's bind-mounted data can hold `*.age` files of its own:
+
+- **In a git checkout** these are the files `git ls-files` lists, submodules included. An untracked `.age` file beside a compose file is named and left sealed: `git add` it, or use `portseal d <file>`. If git fails (e.g. "dubious ownership"), nothing is unsealed and the run fails.
+- **Without a checkout, or without git,** the directories are searched, but not nested repositories. A passphrase-sealed file below a stack's directory is unsealed only if the passphrase is already known (`PORTMGR_PASSPHRASE` or entered earlier in the run); it never causes a prompt.
+
+`portseal d`, `k` and `s` take explicit paths and search them completely.
+
 To shorten it in the shell, add `alias pz=portseal` to `~/.bashrc`, or `abbr pz portseal` to `~/.config/fish/config.fish`.
 
 ## The recipients file

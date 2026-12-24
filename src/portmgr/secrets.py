@@ -1,6 +1,7 @@
 import functools
 import os
 import re
+import subprocess
 from datetime import datetime
 
 import yaml
@@ -51,8 +52,59 @@ def seal(path):
     return age_path
 
 
-def unseal(path_age, force=False):
-    return sealing.unseal(path_age, force=force)
+def unseal(path_age, force=False, ask=True):
+    return sealing.unseal(path_age, force=force, ask=ask)
+
+
+def stack_age_files(directory):
+    """(files, from_git): the *.age files `D` may unseal below directory.
+
+    A stack's bind-mounted data can hold sealed files of its own, so in a git
+    checkout only tracked files count. Without git, walk, but stay out of
+    nested repositories.
+    """
+    if _in_git_checkout(directory):
+        try:
+            return _tracked_age_files(directory), True
+        except FileNotFoundError:
+            print("  git not found, searching the directory instead")
+    return _walk_age_files(directory), False
+
+
+def _in_git_checkout(directory):
+    directory = os.path.abspath(directory)
+    while not os.path.exists(os.path.join(directory, ".git")):
+        parent = os.path.dirname(directory)
+        if parent == directory:
+            return False
+        directory = parent
+    return True
+
+
+def _tracked_age_files(directory):
+    # An inherited GIT_DIR (as in a git hook) would point git at another repository.
+    env = {k: v for k, v in os.environ.items()
+           if k not in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE")}
+    result = subprocess.run(["git", "ls-files", "-z", "--recurse-submodules", "--", "*.age"],
+                            cwd=directory, env=env, capture_output=True)
+    if result.returncode != 0:
+        # Never fall back to walking here: that would unseal inside stack data again.
+        error = os.fsdecode(result.stderr).strip()
+        raise RuntimeError(f"git ls-files failed, nothing unsealed: {error}")
+    paths = (os.path.normpath(os.path.join(directory, os.fsdecode(name)))
+             for name in result.stdout.split(b"\0") if name)
+    # Unmerged files are listed once per stage, deleted ones are still listed.
+    return [path for path in dict.fromkeys(paths) if os.path.isfile(path)]
+
+
+def _walk_age_files(directory):
+    found = []
+    for root, dirs, files in os.walk(directory):
+        dirs[:] = sorted(d for d in dirs
+                         if d != ".git" and not os.path.exists(os.path.join(root, d, ".git")))
+        found.extend(os.path.normpath(os.path.join(root, f))
+                     for f in sorted(files) if f.endswith(".age"))
+    return found
 
 
 def mark_migrated_if_stack(path):
