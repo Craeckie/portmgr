@@ -667,7 +667,9 @@ def _run_u(monkeypatch, stack_dir):
     monkeypatch.setattr(up, 'runCompose', lambda args: calls.append(args) or 0)
     monkeypatch.setattr(up.secrets, 'service_status', lambda d: ('DONE', None))
     monkeypatch.chdir(stack_dir)
-    rc = up.func({'directory': str(stack_dir), 'relative': 'web'})
+    action = {'directory': str(stack_dir), 'relative': 'web'}
+    rc = up.func(action)
+    up.done(action)
     return rc, calls
 
 

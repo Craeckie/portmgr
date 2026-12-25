@@ -108,9 +108,10 @@ def service_images(services, directory='.'):
 class RunRecorder:
     def __init__(self, environ=None):
         environ = os.environ if environ is None else environ
-        self.log_dir = environ.get('PORTMGR_LOG_DIR') or None
-        self.results = environ.get('PORTMGR_RESULTS') or None
-        self.stop_file = environ.get('PORTMGR_STOP_FILE') or None
+        # Absolute, because portmgr changes into each stack's directory.
+        self.log_dir, self.results, self.stop_file = (
+            os.path.abspath(environ[name]) if environ.get(name) else None
+            for name in ('PORTMGR_LOG_DIR', 'PORTMGR_RESULTS', 'PORTMGR_STOP_FILE'))
         self.stopped = False
         self._written = set()
 
@@ -120,22 +121,29 @@ class RunRecorder:
             self.stopped = True
         return self.stopped
 
+    def open_log(self, relative):
+        """(path, open file) of the stack's log, (None, None) without PORTMGR_LOG_DIR.
+        A second command in the same run (`portmgr br`) appends to the same log."""
+        if not self.log_dir:
+            return None, None
+        os.makedirs(self.log_dir, exist_ok=True)
+        path = os.path.join(self.log_dir, log_name(relative))
+        mode = 'ab' if path in self._written else 'wb'
+        self._written.add(path)
+        return path, open(path, mode)
+
     @contextmanager
     def capture(self, relative):
         """Send fd 1 and 2 to the stack's log while the block runs; yields its
         path, or None when PORTMGR_LOG_DIR is not set."""
-        if not self.log_dir:
+        path, log = self.open_log(relative)
+        if log is None:
             yield None
             return
-        os.makedirs(self.log_dir, exist_ok=True)
-        path = os.path.join(self.log_dir, log_name(relative))
-        # A second command in the same run (`portmgr br`) appends to the same log.
-        mode = 'ab' if path in self._written else 'wb'
-        self._written.add(path)
         flush_output()
         saved = os.dup(1), os.dup(2)
         try:
-            with open(path, mode) as log:
+            with log:
                 os.dup2(log.fileno(), 1)
                 os.dup2(log.fileno(), 2)
                 try:
@@ -167,18 +175,38 @@ class RunRecorder:
         with open(self.results, 'a') as stream:
             stream.write(json.dumps(entry) + '\n')
 
+    def skip(self, relative, command):
+        """Report and record a stack that the stop file keeps from starting."""
+        print(f'-> {relative} SKIPPED' + ('' if self.log_dir else ' (stop file)'))
+        self.record(relative, command, None, 'skipped', time.time(), 0.0)
+
+    def print_status(self, relative, rc, duration):
+        """The one stdout line of a finished stack whose output went to its log."""
+        if self.log_dir:
+            status = 'OK' if rc == 0 else 'FAILED'
+            print(f'-> {relative} {status} ({format_duration(duration)})')
+
+    def record_run(self, action, command, rc, start, duration, log):
+        self.record(action['relative'], command, rc, 'ok' if rc == 0 else 'failed',
+                    start, duration, log, action.get('images'))
+
+    def run_in_directory(self, action, command, func):
+        """run_action() with the stack's directory as the working directory."""
+        previous = os.getcwd()
+        os.chdir(action['directory'])
+        try:
+            return self.run_action(action, command, func)
+        finally:
+            os.chdir(previous)
+
     def run_action(self, action, command, func):
         """Run one command on one stack; return its exit code (None if skipped)."""
         relative = action['relative']
-        start = time.time()
         if self.should_skip():
-            if self.log_dir:
-                print(f'-> {relative} SKIPPED')
-            else:
-                print(f'-> {relative} SKIPPED (stop file)')
-            self.record(relative, command, None, 'skipped', start, 0.0)
+            self.skip(relative, command)
             return None
 
+        start = time.time()
         action.pop('images', None)
         if not self.log_dir:
             print('-> ' + relative)
@@ -187,10 +215,8 @@ class RunRecorder:
                 print('-> ' + relative)
             rc = _call(func, action)
         duration = time.time() - start
-        status = 'ok' if rc == 0 else 'failed'
-        if self.log_dir:
-            print(f'-> {relative} {status.upper()} ({format_duration(duration)})')
-        self.record(relative, command, rc, status, start, duration, log, action.get('images'))
+        self.print_status(relative, rc, duration)
+        self.record_run(action, command, rc, start, duration, log)
         return rc
 
 

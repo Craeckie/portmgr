@@ -16,10 +16,11 @@ def func(action):
     
     # print(bcolors.FAIL + err.decode("UTF-8") + bcolors.ENDC)
 
-    return 0
+    return res
 
 command_list['s'] = {
     'hlp': 'Stop container',
     'ord': 'rev',
-    'fnc': func
+    'fnc': func,
+    'parallel': True
 }

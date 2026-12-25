@@ -7,6 +7,7 @@ import re
 
 import yaml
 
+from portmgr.parallel import JOBS_ENV, parse_jobs, run_parallel
 from portmgr.runlog import RunRecorder, line_buffer_stdout
 
 
@@ -266,6 +267,7 @@ def main():
     # when stdout is a pipe or a file, as in a cron job.
     line_buffer_stdout()
     recorder = RunRecorder()
+    jobs = parse_jobs(os.environ.get(JOBS_ENV))
 
     base_directory = os.path.join(os.getcwd(), base_dir)
 
@@ -299,16 +301,24 @@ def main():
         failed_list = []
         skipped_list = []
 
-        for action in action_list_sorted:
-            origWD = os.getcwd()
-            newWD = action['directory']
-            os.chdir(newWD)
-            rc = recorder.run_action(action, cmd, cmd_function)
+        if jobs > 1 and cur_cmd.get('parallel') and len(action_list_sorted) > 1:
+            runs = run_parallel(action_list_sorted, cmd, cmd_function, recorder, jobs,
+                                retry=cur_cmd.get('retry', False))
+        else:
+            runs = ((action, recorder.run_in_directory(action, cmd, cmd_function))
+                    for action in action_list_sorted)
+
+        done = cur_cmd.get('done')
+        for action, rc in runs:
             if rc is None and recorder.stopped:
                 skipped_list.append(action)
-            elif rc != 0:
+                continue
+            if rc != 0:
                 failed_list.append(action)
-            os.chdir(origWD)
+            if done:
+                done(action)
+        # parallel stacks finish in any order; list them in the command's order
+        failed_list.sort(key=action_list_sorted.index)
         if failed_list:
             print('Failed containers:')
             for action in failed_list:

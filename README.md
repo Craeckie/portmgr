@@ -76,14 +76,22 @@ services:
     x-portmgr-build-timeout: 60m
 ```
 
+### Several stacks at once
+With `PORTMGR_JOBS=4` in the environment, `p`, `u`, `s`, `c` and `t` run on up to 4 stacks at the same time. Unset or `1`, stacks run one after the other. All other commands always do, so the variable can stay set permanently.
+
+- Stacks start in the usual order (`s`: reversed), but finish in any order. Each one's output, stdout and stderr together, is printed in one piece when it is done; on a terminal a last line shows which stacks are running.
+- `portmgr pu` finishes all pulls before the first `up`.
+- Stacks that fail in `u` are tried once more at the end, one at a time and in order, because a network or volume from another stack may not have existed yet. A stack that `u` skips because of its database (see [Database major upgrades](#database-major-upgrades)) is not tried again.
+- Ctrl-C stops all running stacks and starts no more; a second one kills them.
+
 ### Unattended runs (cron)
 portmgr's stdout is line-buffered and flushed before every subprocess, so each `-> <stack>` line comes before that stack's output also when stdout is a pipe or a file. Three environment variables help a script that runs portmgr unattended; without them nothing changes:
 
 | Variable | Effect |
 |---|---|
 | `PORTMGR_LOG_DIR=<dir>` | Each stack's output, portmgr's own and every subprocess's, goes to `<dir>/<stack>.log` (`/` in the stack's path becomes `__`). stdout keeps one line per stack: `-> <stack> OK\|FAILED\|SKIPPED (3m12s)`. A second command in the same run (`portmgr br`) appends to the same log. |
-| `PORTMGR_RESULTS=<file>` | Appends one JSON line per stack and command: `stack`, `command`, `rc` (null when skipped), `status` (`ok`, `failed`, `skipped`), `start` (UTC, ISO 8601), `duration_s`, `log` (path or null), `images` (for `r` and `b`: the `image:` of each service with its own `build:`, variables expanded from the shell and `.env`; otherwise `[]`). |
-| `PORTMGR_STOP_FILE=<file>` | Once this file exists, every stack not started yet is skipped and recorded as `skipped`; the stack that is running finishes. Lets a watcher stop a run whose failures all share one cause. |
+| `PORTMGR_RESULTS=<file>` | Appends one JSON line per stack and command: `stack`, `command`, `rc` (null when skipped), `status` (`ok`, `failed`, `skipped`), `start` (UTC, ISO 8601), `duration_s`, `log` (path or null), `images` (for `r` and `b`: the `image:` of each service with its own `build:`, variables expanded from the shell and `.env`; otherwise `[]`). With `PORTMGR_JOBS` the lines are in the order the stacks finish; a stack `u` tried twice gets one line, for the second try. |
+| `PORTMGR_STOP_FILE=<file>` | Once this file exists, every stack not started yet is skipped and recorded as `skipped`; the stacks that are running finish. Lets a watcher stop a run whose failures all share one cause. |
 
 ### Database major upgrades
 A new PostgreSQL major doesn't read the old major's data dir, and since 18 the official image keeps its data in `/var/lib/postgresql/<major>/docker` instead of `/var/lib/postgresql/data`. `portmgr U` moves a stack's data to the major of its compose image by dump and restore, and never writes to the old cluster.

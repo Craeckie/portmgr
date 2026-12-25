@@ -8,11 +8,12 @@ def func(action):
     if res != 0:
         print("Error listing processes of containers in " + relative + "!\n")
 
-    return 0
+    return res
 
 
 command_list['t'] = {
     'hlp': 'List processes in containers',
     'ord': 'nrm',
-    'fnc': func
+    'fnc': func,
+    'parallel': True
 }

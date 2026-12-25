@@ -9,10 +9,11 @@ def func(action):
     if res != 0:
         print("Error pulling " + relative + "!")
 
-    return 0
+    return res
 
 command_list['p'] = {
     'hlp': 'Pull image from repository',
     'ord': 'nrm',
-    'fnc': func
+    'fnc': func,
+    'parallel': True
 }

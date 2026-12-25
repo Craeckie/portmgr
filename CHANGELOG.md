@@ -4,6 +4,17 @@ What changed in each release of portmgr. The section of a version is also the bo
 
 ## [Unreleased]
 
+## [1.21.0] - 2026-12-25
+
+### Added
+- `PORTMGR_JOBS=4` runs `p`, `u`, `s`, `c` and `t` on up to 4 stacks at once and prints each stack's output in one piece when it is done. Stacks that fail in `u` are tried once more at the end, one at a time, in case they needed a network or volume of a stack that was still starting. Unset or `1`, stacks run one after the other as before.
+
+### Changed
+- `p`, `u`, `s`, `c` and `t` list a stack under "Failed containers" when docker compose fails, and record it as `failed` in `PORTMGR_RESULTS`. Before, they always counted as successful.
+
+### Fixed
+- Relative paths in `PORTMGR_LOG_DIR`, `PORTMGR_RESULTS` and `PORTMGR_STOP_FILE` start at the directory portmgr was started in, not at each stack's directory.
+
 ## [1.20.1] - 2026-12-24
 
 ### Fixed
