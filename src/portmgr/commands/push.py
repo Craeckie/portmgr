@@ -3,17 +3,50 @@ import subprocess
 import os
 
 from portmgr.runlog import flush_output, format_duration, service_images
-from portmgr.wrapper import buildFile, build_timeout
+from portmgr.wrapper import (buildFile, build_timeout, getImageRefs, pushRef, pushRegistry,
+                             runDocker)
 
 
 def func(action):
+    try:
+        push_registry = pushRegistry()
+    except ValueError as error:
+        print(f"Error: {error}")
+        return 2
     with buildFile() as (services, files):
         action['images'] = service_images(services)
-        return build_and_push(action['relative'], services, files,
+        # {service: [(ref, ref to push)]}, only for the services with a ref to redirect
+        redirects = {}
+        if push_registry and services:
+            try:
+                image_refs = getImageRefs(files)
+            except subprocess.CalledProcessError:
+                print(f"Error reading the image names of {action['relative']}!")
+                return 2
+            for service, refs in image_refs.items():
+                pairs = [(ref, pushRef(ref, push_registry)) for ref in refs]
+                if any(ref != target for ref, target in pairs):
+                    redirects[service] = pairs
+        return build_and_push(action['relative'], services, files, redirects,
                               no_cache='--no-cache' in command_extra)
 
 
-def build_and_push(relative, services, files, no_cache=False):
+def push_redirected(pairs):
+    """Push each ref under its push name through an extra tag; 0 if all went through."""
+    res = 0
+    for ref, target in pairs:
+        if ref == target:
+            code = runDocker(['push', ref])
+        elif (code := runDocker(['tag', ref, target])) == 0:
+            try:
+                code = runDocker(['push', target])
+            finally:
+                runDocker(['rmi', target])
+        res = res or code
+    return res
+
+
+def build_and_push(relative, services, files, redirects, no_cache=False):
     print('Services to build: ' + ', '.join(services))
     # --pull refreshes FROM, but a cached `RUN apk add` / `apt-get install` layer survives until
     # the base digest changes; --no-cache rebuilds every layer to pick up distro-package fixes.
@@ -24,9 +57,12 @@ def build_and_push(relative, services, files, no_cache=False):
         print(f"\nBuilding {service}")
         timeout = build_timeout(service, services[service])
         timed_out = f"Error building {service}! Build timed out after {format_duration(timeout)}."
+        pairs = redirects.get(service)
 
         new_res = 2
         if multi_platform := os.environ.get("PORTMGR_MULTI_PLATFORM", "").lower():
+            tag_flags = [flag for _, target in pairs or []
+                         for flag in ('--set', f'{service}.tags={target}')]
             try:
                 new_res = runBuildx(
                     ['bake',
@@ -35,14 +71,13 @@ def build_and_push(relative, services, files, no_cache=False):
                      *cache_flag,
                      '--push',
                      '--set', f'*.platform={multi_platform}',
+                     *tag_flags,
                      service
                      ], timeout=timeout
                 )
                 if new_res != 0:
-                    res = new_res
                     print(f"Error building {service}!")
             except subprocess.TimeoutExpired:
-                res = new_res
                 print(timed_out)
         else:
             try:
@@ -57,22 +92,24 @@ def build_and_push(relative, services, files, no_cache=False):
                          ], timeout=timeout
                         )
                 if new_res != 0:
-                    res = new_res
                     print(f"Error building {service}!")
                 else:
-                    new_res = runCompose(
-                            [*files,
-                             'push',
-                             '--ignore-missing',
-                             service
-                             ]
-                            )
+                    if pairs:
+                        new_res = push_redirected(pairs)
+                    else:
+                        new_res = runCompose(
+                                [*files,
+                                 'push',
+                                 '--ignore-missing',
+                                 service
+                                 ]
+                                )
                     if new_res != 0:
                         print(f"Error pushing {service}!")
             except subprocess.TimeoutExpired:
                 print(timed_out)
-            if new_res not in (0, 1):  # a failed push (1) is reported above, not counted
-                res = new_res
+        if new_res != 0:
+            res = new_res
         if os.environ.get("PORTMGR_CLEAN_AFTER_PUSH", "").lower() == "true":
             flush_output()
             subprocess.call(['docker', 'system', 'prune', '--all', '--force'])
@@ -80,7 +117,6 @@ def build_and_push(relative, services, files, no_cache=False):
 
     if res != 0:
         print("Error building&pushing " + relative + "!")
-        return res
 
     return res
 

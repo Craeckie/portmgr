@@ -15,6 +15,8 @@ BUILD_KEYS = ('build', 'image', 'platform')
 # per-service build timeout for `r`; read by portmgr, never written to the build file
 TIMEOUT_KEY = 'x-portmgr-build-timeout'
 DEFAULT_BUILD_TIMEOUT = 1200
+# <registry>=<push address>: where `r` pushes when pulls and pushes have different addresses
+PUSH_REGISTRY_ENV = 'PORTMGR_PUSH_REGISTRY'
 _DURATION = re.compile(r'(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?')
 
 
@@ -276,6 +278,42 @@ def getStats():
     data_lines = data.split('\n')
     stats = [json.loads(line) for line in data_lines]
     return stats
+
+
+def pushRegistry():
+    """(registry, push address) from PORTMGR_PUSH_REGISTRY=<registry>=<push address>,
+    None when it is unset; ValueError when it is anything else."""
+    value = os.environ.get(PUSH_REGISTRY_ENV, '').strip()
+    if not value:
+        return None
+    registry, _, address = value.partition('=')
+    registry, address = registry.strip().rstrip('/'), address.strip().rstrip('/')
+    if not registry or not address:
+        raise ValueError(f'{PUSH_REGISTRY_ENV}={value!r} is not <registry>=<push address>')
+    return registry, address
+
+
+def pushRef(ref, push_registry):
+    """`ref` under the push address if it is in the registry, else unchanged."""
+    registry, address = push_registry
+    return address + ref[len(registry):] if ref.startswith(registry + '/') else ref
+
+
+def getImageRefs(files):
+    """{service: [image and build.tags]} with variables expanded, as compose reads them."""
+    flush_output()
+    data = check_output(['docker', 'compose', *files, 'config', '--format', 'json'])
+    refs = {}
+    for name, service in json.loads(data)['services'].items():
+        build = service.get('build') or {}
+        found = [service.get('image'), *(build.get('tags') or [])]
+        refs[name] = list(dict.fromkeys(ref for ref in found if ref))
+    return refs
+
+
+def runDocker(args, **kwargs):
+    flush_output()
+    return run(['docker', *args], **kwargs).returncode
 
 
 def runCompose(args, **kwargs):

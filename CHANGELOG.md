@@ -4,6 +4,14 @@ What changed in each release of portmgr. The section of a version is also the bo
 
 ## [Unreleased]
 
+## [1.22.0] - 2027-01-01
+
+### Added
+- `PORTMGR_PUSH_REGISTRY=<registry>=<push address>` lets `r` push the images of a registry to another address, such as a second port that asks for a login. Compose files and pulls keep the registry's normal name.
+
+### Changed
+- `r` lists a stack under "Failed containers" when a push fails, and records it as `failed` in `PORTMGR_RESULTS`. Before, a failed push was only printed.
+
 ## [1.21.0] - 2026-12-25
 
 ### Added

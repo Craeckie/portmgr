@@ -76,6 +76,9 @@ services:
     x-portmgr-build-timeout: 60m
 ```
 
+#### Pushing to another address
+Some registries take pulls and pushes at different addresses, e.g. a gateway that serves everyone read-only and asks for a login on a second port. With `PORTMGR_PUSH_REGISTRY=<registry>=<push address>`, e.g. `registry.example=registry.example:8443`, the compose files keep `image: registry.example/app` and `r` pushes that image (and its `build.tags`) as `registry.example:8443/app`: it builds as before, adds that tag, pushes it and removes the tag again. With `PORTMGR_MULTI_PLATFORM`, bake gets the push names as the tags. Images of other registries are pushed as usual. Log in once with `docker login <push address>`.
+
 ### Several stacks at once
 With `PORTMGR_JOBS=4` in the environment, `p`, `u`, `s`, `c` and `t` run on up to 4 stacks at the same time. Unset or `1`, stacks run one after the other. All other commands always do, so the variable can stay set permanently.
 
